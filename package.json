@@ -4,6 +4,9 @@
   "version": "2.0.0",
   "type": "module",
   "description": "FStars Unified — fstarsv2 Liquid Glass WebApp + fstars Telegram Bot",
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build",
