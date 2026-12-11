@@ -1,0 +1,6 @@
+{
+  "name": "FStars Unified",
+  "description": "Unified Telegram Stars, Premium, SMM, Gifts & NFT Rent Bot and WebApp combining fstars and fstarsv2.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
