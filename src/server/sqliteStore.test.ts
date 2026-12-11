@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SqliteStore } from "./sqliteStore.ts";
+import {
+  ce,
+  productEmojiKey,
+  stripCustomEmojisHtml,
+  stripKeyboardCustomEmojis,
+} from "./customEmojis.ts";
 
 test("SqliteStore seeds SMM, Gift, Premium, Stars products and CMS texts", () => {
   const store = new SqliteStore(":memory:");
@@ -120,4 +126,55 @@ test("SqliteStore handles complete manual NFT rental lifecycle", () => {
   } finally {
     store.close();
   }
+});
+
+test("SqliteStore product category filtering, deletion, and latest pending order", () => {
+  const store = new SqliteStore(":memory:");
+  try {
+    store.getOrCreateUser(404, "buyer", "Buyer", 0);
+    const created = store.createProduct({
+      category: "smm",
+      title: "100 Test Subs",
+      price_uzs: 12000,
+    });
+    assert.ok(store.getProductsByCategory("smm", true).some((p) => p.id === created.id));
+    assert.equal(store.deleteProduct(created.id), true);
+    assert.equal(store.getProductById(created.id), null);
+
+    store.createOrder({
+      order_uid: "ORD-PEND-1",
+      user_id: 404,
+      order_type: "topup",
+      target: "balance",
+      quantity: 1,
+      amount_uzs: 10000,
+      payment_method: "p2p_card",
+    });
+    const ord2 = store.createOrder({
+      order_uid: "ORD-PEND-2",
+      user_id: 404,
+      order_type: "post_stars",
+      target: "https://t.me/test/1",
+      quantity: 10,
+      amount_uzs: 2500,
+      payment_method: "p2p_card",
+    });
+    assert.equal(store.getLatestPendingOrder(404)?.order_uid, ord2.order_uid);
+  } finally {
+    store.close();
+  }
+});
+
+test("customEmojis helpers strip <tg-emoji> and keyboard icons safely", () => {
+  const html = `${ce("star")} <b>FStars</b>`;
+  assert.ok(html.includes("<tg-emoji emoji-id="));
+  assert.equal(stripCustomEmojisHtml(html), "⭐ <b>FStars</b>");
+
+  const kb = {
+    inline_keyboard: [[{ text: "Go", callback_data: "x", style: "primary", icon_custom_emoji_id: "123" }]],
+  };
+  const clean = stripKeyboardCustomEmojis(kb) as any;
+  assert.equal(clean.inline_keyboard[0][0].icon_custom_emoji_id, undefined);
+  assert.equal(clean.inline_keyboard[0][0].style, undefined);
+  assert.equal(productEmojiKey("prem_1m", "premium"), "diamond");
 });

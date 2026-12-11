@@ -1,10 +1,32 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { BotPublicStatus, OrderRecord, NftRentalRecord } from "../shared/types.ts";
 import type { AppConfig } from "./config.ts";
+import {
+  EFFECT_CELEBRATION,
+  ce,
+  stripCustomEmojisHtml,
+  stripKeyboardCustomEmojis,
+} from "./customEmojis.ts";
 import type { OrderFulfillmentService } from "./fulfillment.ts";
-import type { ApilarimService, GifterService, TonService } from "./services.ts";
+import type { ApilarimService, FragmentService, GifterService, TonService } from "./services.ts";
 import type { SqliteStore } from "./sqliteStore.ts";
 import { BotHandlers } from "./botHandlers.ts";
+
+function isEmojiFallbackError(description: string | undefined): boolean {
+  const msg = String(description || "").toLowerCase();
+  return [
+    "custom_emoji",
+    "emoji",
+    "icon_custom_emoji_id",
+    "button_icon",
+    "premium",
+    "document_invalid",
+    "style",
+  ].some((token) => msg.includes(token));
+}
 
 export class TelegramBotService {
   private config: AppConfig;
@@ -25,6 +47,8 @@ export class TelegramBotService {
   private _syncInFlight: Promise<BotPublicStatus> | null = null;
   public handlers: BotHandlers;
 
+  private store: SqliteStore;
+
   constructor(
     config: AppConfig,
     deps: {
@@ -33,9 +57,11 @@ export class TelegramBotService {
       gifterService: GifterService;
       apilarim: ApilarimService;
       fulfillment: OrderFulfillmentService;
+      fragmentService?: FragmentService;
     }
   ) {
     this.config = config;
+    this.store = deps.store;
     this.botToken = config.botToken || "";
     this.configuredWebappUrl = (config.webappUrl || "").replace(/\/+$/, "");
     this.usePollingEnv = config.botUsePolling || "";
@@ -112,6 +138,112 @@ export class TelegramBotService {
       };
     } catch (err) {
       return { ok: false, description: String(err) };
+    }
+  }
+
+  async safeSendMessage(
+    chatId: number | string,
+    text: string,
+    extra: Record<string, unknown> = {}
+  ): Promise<{ ok: boolean; result?: any; description?: string }> {
+    const payload: Record<string, unknown> = {
+      chat_id: chatId,
+      parse_mode: "HTML",
+      ...extra,
+      text,
+    };
+    const res = await this.callApi("sendMessage", payload);
+    if (res.ok) return res;
+
+    if (payload.message_effect_id && String(res.description || "").toLowerCase().includes("effect")) {
+      const retryPayload = { ...payload };
+      delete retryPayload.message_effect_id;
+      const retryRes = await this.callApi("sendMessage", retryPayload);
+      if (retryRes.ok) return retryRes;
+    }
+
+    if (isEmojiFallbackError(res.description)) {
+      const cleanPayload: Record<string, unknown> = {
+        ...payload,
+        text: stripCustomEmojisHtml(text),
+      };
+      delete cleanPayload.message_effect_id;
+      if (cleanPayload.reply_markup && typeof cleanPayload.reply_markup === "object") {
+        cleanPayload.reply_markup = stripKeyboardCustomEmojis(
+          cleanPayload.reply_markup as Record<string, unknown>
+        );
+      }
+      return this.callApi("sendMessage", cleanPayload);
+    }
+
+    return res;
+  }
+
+  async safeEditMessageText(
+    chatId: number | string,
+    messageId: number,
+    text: string,
+    extra: Record<string, unknown> = {}
+  ): Promise<{ ok: boolean; result?: any; description?: string }> {
+    const payload: Record<string, unknown> = {
+      chat_id: chatId,
+      message_id: messageId,
+      parse_mode: "HTML",
+      ...extra,
+      text,
+    };
+    const res = await this.callApi("editMessageText", payload);
+    if (res.ok) return res;
+    if (String(res.description || "").toLowerCase().includes("message is not modified")) {
+      return { ok: true };
+    }
+    if (isEmojiFallbackError(res.description)) {
+      const cleanPayload: Record<string, unknown> = {
+        ...payload,
+        text: stripCustomEmojisHtml(text),
+      };
+      if (cleanPayload.reply_markup && typeof cleanPayload.reply_markup === "object") {
+        cleanPayload.reply_markup = stripKeyboardCustomEmojis(
+          cleanPayload.reply_markup as Record<string, unknown>
+        );
+      }
+      return this.callApi("editMessageText", cleanPayload);
+    }
+    return res;
+  }
+
+  async sendDailyBackup(): Promise<void> {
+    if (!this.isConfigured() || !this.config.primaryAdminId) return;
+    const tmpPath = path.join(os.tmpdir(), `fstars_daily_${process.pid}_${Date.now()}.db`);
+    try {
+      await this.store.createBackupSnapshot(tmpPath);
+      const buf = fs.readFileSync(tmpPath);
+      const today = new Date().toISOString().slice(0, 10);
+      await this.sendMediaBuffer(
+        this.config.primaryAdminId,
+        buf,
+        "bot_daily_backup.db",
+        false,
+        `${ce("inbox")} Kunlik avtomatik baza nusxasi (${today})`
+      ).catch(async () => {
+        await this.sendMediaBuffer(
+          this.config.primaryAdminId,
+          buf,
+          "bot_daily_backup.db",
+          false,
+          `📥 Kunlik avtomatik baza nusxasi (${today})`
+        );
+      });
+    } catch {
+      // ignore backup failure on scheduled run
+    } finally {
+      if (fs.existsSync(tmpPath)) {
+        try {
+          fs.unlinkSync(tmpPath);
+        } catch {
+          // ignore
+        }
+      }
     }
   }
 
@@ -199,6 +331,7 @@ export class TelegramBotService {
             { command: "smm", description: "SMM va kanal xizmatlari" },
             { command: "rent", description: "NFT Gift ijarasi" },
             { command: "nft", description: "NFT Gift sotuvi" },
+            { command: "fragment", description: "Fragment NFT katalogi" },
             { command: "orders", description: "Kabinet va buyurtmalar" },
             { command: "top", description: "Top-10 xaridorlar" },
             { command: "ref", description: "Hamkorlik dasturi" },
@@ -361,19 +494,17 @@ export class TelegramBotService {
       return;
     }
     const webappUrl = view ? this.buildViewUrl(view) : "";
-    const payload: Record<string, unknown> = {
-      chat_id: Number(userId),
-      parse_mode: "HTML",
-      text: htmlText,
-    };
-    if (webappUrl) {
-      payload.reply_markup = {
-        inline_keyboard: [
-          [{ text: "📱 Market’da ko‘rish", web_app: { url: webappUrl } }],
-        ],
-      };
-    }
-    await this.callApi("sendMessage", payload).catch(() => {});
+    await this.safeSendMessage(Number(userId), htmlText, {
+      ...(webappUrl
+        ? {
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: "📱 Market’da ko‘rish", web_app: { url: webappUrl } }],
+              ],
+            },
+          }
+        : {}),
+    }).catch(() => {});
   }
 
   async notifyUserOrder(
@@ -385,19 +516,22 @@ export class TelegramBotService {
     const esc = (s: string) =>
       String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
     const webappUrl = this.buildViewUrl("orders");
-    const payload: Record<string, unknown> = {
-      chat_id: userId,
-      parse_mode: "HTML",
-      text: `✅ <b>${esc(title)}</b>\n${esc(summary)}`,
-    };
-    if (webappUrl) {
-      payload.reply_markup = {
-        inline_keyboard: [
-          [{ text: "👤 Kabinetda ko‘rish", web_app: { url: webappUrl } }],
-        ],
-      };
-    }
-    await this.callApi("sendMessage", payload).catch(() => {});
+    await this.safeSendMessage(
+      userId,
+      `${ce("check")} <b>${esc(title)}</b>\n${esc(summary)}`,
+      {
+        message_effect_id: EFFECT_CELEBRATION,
+        ...(webappUrl
+          ? {
+              reply_markup: {
+                inline_keyboard: [
+                  [{ text: "👤 Kabinetda ko‘rish", web_app: { url: webappUrl } }],
+                ],
+              },
+            }
+          : {}),
+      }
+    ).catch(() => {});
   }
 
   getPublicStatus(): BotPublicStatus {

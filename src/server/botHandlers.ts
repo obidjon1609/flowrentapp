@@ -19,8 +19,15 @@ import {
   uzsToStars,
 } from "../shared/validators.ts";
 import type { AppConfig } from "./config.ts";
+import {
+  EFFECT_CELEBRATION,
+  EFFECT_HEART,
+  ce,
+  ceId,
+  productEmojiKey,
+} from "./customEmojis.ts";
 import type { OrderFulfillmentService } from "./fulfillment.ts";
-import type { ApilarimService, GifterService, TonService } from "./services.ts";
+import type { ApilarimService, FragmentService, GifterService, TonService } from "./services.ts";
 import { SqliteStore } from "./sqliteStore.ts";
 import type { TelegramBotService } from "./telegramBot.ts";
 
@@ -80,6 +87,7 @@ export class BotHandlers {
   private gifterService: GifterService;
   private apilarim: ApilarimService;
   private fulfillment: OrderFulfillmentService;
+  private fragmentService?: FragmentService;
   private sessions = new Map<number, SessionState>();
 
   constructor(
@@ -91,6 +99,7 @@ export class BotHandlers {
       gifterService: GifterService;
       apilarim: ApilarimService;
       fulfillment: OrderFulfillmentService;
+      fragmentService?: FragmentService;
     }
   ) {
     this.bot = botService;
@@ -100,6 +109,7 @@ export class BotHandlers {
     this.gifterService = deps.gifterService;
     this.apilarim = deps.apilarim;
     this.fulfillment = deps.fulfillment;
+    this.fragmentService = deps.fragmentService;
   }
 
   isAdmin(userId: number): boolean {
@@ -146,28 +156,85 @@ export class BotHandlers {
     return this.store.getButtonLabel(key);
   }
 
+  private btn(
+    text: string,
+    opts: { style?: string; emojiKey?: string } = {}
+  ): Record<string, unknown> {
+    const out: Record<string, unknown> = { text };
+    if (opts.style) out.style = opts.style;
+    const iconId = opts.emojiKey ? ceId(opts.emojiKey) : undefined;
+    if (iconId) out.icon_custom_emoji_id = iconId;
+    return out;
+  }
+
+  private inlineBtn(
+    text: string,
+    opts: {
+      callback_data?: string;
+      url?: string;
+      web_app?: { url: string };
+      copy_text?: { text: string };
+      style?: string;
+      emojiKey?: string;
+      icon_custom_emoji_id?: string;
+    } = {}
+  ): Record<string, unknown> {
+    const out: Record<string, unknown> = { text };
+    if (opts.callback_data !== undefined) out.callback_data = opts.callback_data;
+    if (opts.url !== undefined) out.url = opts.url;
+    if (opts.web_app !== undefined) out.web_app = opts.web_app;
+    if (opts.copy_text !== undefined) out.copy_text = opts.copy_text;
+    if (opts.style) out.style = opts.style;
+    const iconId =
+      opts.icon_custom_emoji_id || (opts.emojiKey ? ceId(opts.emojiKey) : undefined);
+    if (iconId) out.icon_custom_emoji_id = iconId;
+    return out;
+  }
+
   mainMenuKeyboard(): Record<string, unknown> {
     const webappUrl = this.bot.buildViewUrl();
     const rows: Array<Array<Record<string, unknown>>> = [];
     if (webappUrl) {
-      rows.push([{ text: "🛍 Market (Mini App)", web_app: { url: webappUrl } }]);
+      rows.push([
+        {
+          text: "Market (Mini App)",
+          web_app: { url: webappUrl },
+          style: "primary",
+          ...(ceId("rocket") ? { icon_custom_emoji_id: ceId("rocket") } : {}),
+        },
+      ]);
     }
     rows.push(
-      [{ text: this.btnLabel("btn_gift") }, { text: this.btnLabel("btn_topup") }],
-      [{ text: this.btnLabel("btn_post_stars") }, { text: this.btnLabel("btn_stars_account") }],
-      [{ text: this.btnLabel("btn_premium") }, { text: this.btnLabel("btn_smm") }],
-      [{ text: this.btnLabel("btn_nft_rent") }, { text: this.btnLabel("btn_cabinet") }],
-      [{ text: this.btnLabel("btn_orders") }, { text: this.btnLabel("btn_top") }]
+      [
+        this.btn(this.btnLabel("btn_gift"), { style: "primary", emojiKey: "gift" }),
+        this.btn(this.btnLabel("btn_topup"), { style: "primary", emojiKey: "card" }),
+      ],
+      [
+        this.btn(this.btnLabel("btn_post_stars"), { style: "primary", emojiKey: "star" }),
+        this.btn(this.btnLabel("btn_stars_account"), { style: "primary", emojiKey: "stars" }),
+      ],
+      [
+        this.btn(this.btnLabel("btn_premium"), { emojiKey: "diamond" }),
+        this.btn(this.btnLabel("btn_smm"), { emojiKey: "chart_up" }),
+      ],
+      [
+        this.btn(this.btnLabel("btn_nft_rent"), { style: "primary", emojiKey: "diamond" }),
+        this.btn(this.btnLabel("btn_cabinet"), { emojiKey: "user" }),
+      ],
+      [
+        this.btn(this.btnLabel("btn_orders"), { emojiKey: "bag" }),
+        this.btn(this.btnLabel("btn_top"), { emojiKey: "trophy" }),
+      ]
     );
     if (this.store.getSetting("ref_enabled", "1") === "1") {
-      rows.push([{ text: this.btnLabel("btn_referral") }]);
+      rows.push([this.btn(this.btnLabel("btn_referral"), { emojiKey: "handshake" })]);
     }
     return { keyboard: rows, resize_keyboard: true };
   }
 
   cancelKeyboard(): Record<string, unknown> {
     return {
-      keyboard: [[{ text: this.btnLabel("btn_cancel") }]],
+      keyboard: [[this.btn(this.btnLabel("btn_cancel"), { style: "danger", emojiKey: "cross" })]],
       resize_keyboard: true,
     };
   }
@@ -175,8 +242,8 @@ export class BotHandlers {
   targetKeyboard(): Record<string, unknown> {
     return {
       keyboard: [
-        [{ text: this.btnLabel("btn_self") }],
-        [{ text: this.btnLabel("btn_cancel") }],
+        [this.btn(this.btnLabel("btn_self"), { style: "primary", emojiKey: "user" })],
+        [this.btn(this.btnLabel("btn_cancel"), { style: "danger", emojiKey: "cross" })],
       ],
       resize_keyboard: true,
     };
@@ -185,11 +252,26 @@ export class BotHandlers {
   adminMenuKeyboard(): Record<string, unknown> {
     return {
       keyboard: [
-        [{ text: ADMIN_BTN.PRICING }, { text: ADMIN_BTN.PRODUCTS }],
-        [{ text: ADMIN_BTN.REFERRAL }, { text: ADMIN_BTN.SETTINGS }],
-        [{ text: ADMIN_BTN.STATS }, { text: ADMIN_BTN.CMS }],
-        [{ text: ADMIN_BTN.RENT }, { text: ADMIN_BTN.BROADCAST }],
-        [{ text: ADMIN_BTN.BACKUP }, { text: ADMIN_BTN.USER_MENU }],
+        [
+          this.btn(ADMIN_BTN.CMS, { style: "primary", emojiKey: "memo" }),
+          this.btn(ADMIN_BTN.PRICING, { style: "primary", emojiKey: "money" }),
+        ],
+        [
+          this.btn(ADMIN_BTN.PRODUCTS, { emojiKey: "bag" }),
+          this.btn(ADMIN_BTN.REFERRAL, { emojiKey: "handshake" }),
+        ],
+        [
+          this.btn(ADMIN_BTN.SETTINGS, { emojiKey: "card" }),
+          this.btn(ADMIN_BTN.STATS, { emojiKey: "chart" }),
+        ],
+        [
+          this.btn(ADMIN_BTN.RENT, { style: "primary", emojiKey: "diamond" }),
+          this.btn(ADMIN_BTN.BROADCAST, { emojiKey: "megaphone" }),
+        ],
+        [
+          this.btn(ADMIN_BTN.BACKUP, { emojiKey: "inbox" }),
+          this.btn(ADMIN_BTN.USER_MENU, { style: "danger", emojiKey: "home" }),
+        ],
       ],
       resize_keyboard: true,
     };
@@ -199,14 +281,20 @@ export class BotHandlers {
     const rows: Array<Array<Record<string, unknown>>> = [];
     let row: Array<Record<string, unknown>> = [];
     for (const p of products) {
-      row.push({ text: `${p.title} — ${fmtNum(p.price_uzs)} so‘m` });
+      const emojiKey = productEmojiKey(p.api_code, p.category, p.title);
+      row.push(
+        this.btn(`${p.title} — ${fmtNum(p.price_uzs)} so‘m`, {
+          style: "primary",
+          emojiKey,
+        })
+      );
       if (row.length === 2) {
         rows.push(row);
         row = [];
       }
     }
     if (row.length > 0) rows.push(row);
-    rows.push([{ text: this.btnLabel("btn_cancel") }]);
+    rows.push([this.btn(this.btnLabel("btn_cancel"), { style: "danger", emojiKey: "cross" })]);
     return { keyboard: rows, resize_keyboard: true };
   }
 
@@ -216,24 +304,139 @@ export class BotHandlers {
     showBalanceBtn: boolean,
     { starsAmount = 0, showTonBtn = false } = {}
   ): Record<string, unknown> {
-    const rows: Array<Array<Record<string, unknown>>> = [];
-    if (showBalanceBtn) {
-      rows.push([{ text: "💰 Balansdan to‘lash", callback_data: `pay_balance:${orderUid}` }]);
-    }
+    const cleanCard = cardNumber.replace(/\s+/g, "");
+    const rows: Array<Array<Record<string, unknown>>> = [
+      [
+        this.inlineBtn("Karta raqamni nusxalash", {
+          copy_text: { text: cleanCard },
+          style: "primary",
+          emojiKey: "card",
+        }),
+      ],
+    ];
+    const payRow: Array<Record<string, unknown>> = [];
     if (starsAmount > 0) {
-      rows.push([
-        {
-          text: `⭐ Telegram Stars (${starsAmount} ⭐)`,
+      payRow.push(
+        this.inlineBtn(`Stars (${starsAmount} ⭐)`, {
           callback_data: `pay_stars:${orderUid}`,
-        },
-      ]);
+          style: "primary",
+          emojiKey: "star",
+        })
+      );
     }
     if (showTonBtn) {
-      rows.push([{ text: "💎 TON (Gram) orqali to‘lash", callback_data: `pay_ton:${orderUid}` }]);
+      payRow.push(
+        this.inlineBtn("TON (Gram)", {
+          callback_data: `pay_ton:${orderUid}`,
+          style: "primary",
+          emojiKey: "diamond",
+        })
+      );
     }
-    rows.push([{ text: "📋 Karta raqamini nusxalash", copy_text: { text: cardNumber } }]);
-    rows.push([{ text: "❌ Buyurtmani bekor qilish", callback_data: `cancel_order:${orderUid}` }]);
+    if (payRow.length > 0) rows.push(payRow);
+    if (showBalanceBtn) {
+      rows.push([
+        this.inlineBtn("Balansdan to‘lash", {
+          callback_data: `pay_balance:${orderUid}`,
+          style: "success",
+          emojiKey: "money",
+        }),
+      ]);
+    }
+    rows.push([
+      this.inlineBtn("Bekor qilish", {
+        callback_data: `cancel_order:${orderUid}`,
+        style: "danger",
+        emojiKey: "cross",
+      }),
+    ]);
     return { inline_keyboard: rows };
+  }
+
+  tonPaymentInlineKeyboard(orderUid: string, tonUrl: string): Record<string, unknown> {
+    return {
+      inline_keyboard: [
+        [
+          this.inlineBtn("TON Hamyonda to‘lash", {
+            url: tonUrl,
+            style: "primary",
+            emojiKey: "diamond",
+          }),
+        ],
+        [
+          this.inlineBtn("To‘lovni avto-tekshirish", {
+            callback_data: `verify_ton:${orderUid}`,
+            style: "success",
+            emojiKey: "refresh",
+          }),
+        ],
+        [
+          this.inlineBtn("Orqaga", {
+            callback_data: `back_invoice:${orderUid}`,
+            emojiKey: "home",
+          }),
+          this.inlineBtn("Bekor qilish", {
+            callback_data: `cancel_order:${orderUid}`,
+            style: "danger",
+            emojiKey: "cross",
+          }),
+        ],
+      ],
+    };
+  }
+
+  adminHubInlineKeyboard(): Record<string, unknown> {
+    return {
+      inline_keyboard: [
+        [
+          this.inlineBtn("CMS (Matn/Tugma)", {
+            callback_data: "adm_nav:cms",
+            style: "primary",
+            emojiKey: "memo",
+          }),
+          this.inlineBtn("Tarif & Mahsulotlar", {
+            callback_data: "adm_nav:pricing",
+            style: "primary",
+            emojiKey: "money",
+          }),
+        ],
+        [
+          this.inlineBtn("Referal", {
+            callback_data: "adm_nav:referral",
+            emojiKey: "handshake",
+          }),
+          this.inlineBtn("To‘lov & Sozlamalar", {
+            callback_data: "adm_nav:settings",
+            emojiKey: "card",
+          }),
+        ],
+        [
+          this.inlineBtn("Statistika & Backup", {
+            callback_data: "adm_nav:stats",
+            emojiKey: "chart",
+          }),
+          this.inlineBtn("NFT Ijara Admin", {
+            callback_data: "rentadmin_back",
+            emojiKey: "diamond",
+          }),
+        ],
+      ],
+    };
+  }
+
+  fragmentCatalogKeyboard(): Record<string, unknown> {
+    return {
+      inline_keyboard: [
+        [
+          this.inlineBtn("Hammasi", { callback_data: "fragment_catalog:all", emojiKey: "sparkle" }),
+          this.inlineBtn("Giftlar", { callback_data: "fragment_catalog:gifts", emojiKey: "gift" }),
+        ],
+        [
+          this.inlineBtn("Usernamelar", { callback_data: "fragment_catalog:usernames", emojiKey: "user" }),
+          this.inlineBtn("+888 Raqamlar", { callback_data: "fragment_catalog:numbers", emojiKey: "phone" }),
+        ],
+      ],
+    };
   }
 
   async sendMessage(
@@ -241,12 +444,7 @@ export class BotHandlers {
     text: string,
     extra: Record<string, unknown> = {}
   ) {
-    return this.bot.callApi("sendMessage", {
-      chat_id: chatId,
-      parse_mode: "HTML",
-      ...extra,
-      text,
-    });
+    return this.bot.safeSendMessage(chatId, text, extra);
   }
 
   async answerCallback(callbackId: string, text = "", showAlert = false) {
@@ -263,11 +461,7 @@ export class BotHandlers {
     text: string,
     replyMarkup: Record<string, unknown> | null = null
   ) {
-    return this.bot.callApi("editMessageText", {
-      chat_id: chatId,
-      message_id: messageId,
-      parse_mode: "HTML",
-      text,
+    return this.bot.safeEditMessageText(chatId, messageId, text, {
       ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
     });
   }
@@ -579,10 +773,16 @@ export class BotHandlers {
       return;
     }
 
+    const { user } = this.store.getOrCreateUser(
+      userId,
+      username,
+      fullName,
+      0,
+      null
+    );
+
     if (msg.web_app_data?.data) {
-      await this.sendMessage(chatId, "✅ WebApp ma’lumoti qabul qilindi.", {
-        reply_markup: this.mainMenuKeyboard(),
-      });
+      await this.handleWebAppData(chatId, userId, String(msg.web_app_data.data));
       return;
     }
 
@@ -591,18 +791,10 @@ export class BotHandlers {
     const rawCmd = (parts[0] || "").toLowerCase().split("@")[0];
     const startArg = (parts[1] || "").trim();
 
-    let referrerId: number | null = null;
     if (rawCmd === "/start" && /^ref_\d+$/i.test(startArg)) {
-      referrerId = Number(startArg.slice(4));
+      const referrerId = Number(startArg.slice(4));
+      this.store.getOrCreateUser(userId, username, fullName, 0, referrerId);
     }
-
-    const { user } = this.store.getOrCreateUser(
-      userId,
-      username,
-      fullName,
-      0,
-      referrerId
-    );
 
     if (rawCmd === "/start") {
       this.clearSession(userId);
@@ -657,15 +849,31 @@ export class BotHandlers {
       const nftUrl = this.bot.buildViewUrl("nft");
       await this.sendMessage(
         chatId,
-        "🛒 <b>NFT Gift sotuvi</b>\nFragment va Apilarim kolleksiyalarini Market ilovasida ko‘ring:",
+        `${ce("cart")} <b>NFT Gift sotuvi</b>\nFragment va Apilarim kolleksiyalarini Market ilovasida ko‘ring:`,
         nftUrl
           ? {
               reply_markup: {
-                inline_keyboard: [[{ text: "🛒 NFT Sotuvni ochish", web_app: { url: nftUrl } }]],
+                inline_keyboard: [
+                  [
+                    this.inlineBtn("NFT Sotuvni ochish", {
+                      web_app: { url: nftUrl },
+                      style: "primary",
+                      emojiKey: "cart",
+                    }),
+                  ],
+                ],
               },
             }
           : { reply_markup: this.mainMenuKeyboard() }
       );
+      return;
+    }
+    if (rawCmd === "/fragment") {
+      const fragmentText = await this.renderFragmentCatalogText("all");
+      await this.sendMessage(chatId, fragmentText, {
+        disable_web_page_preview: true,
+        reply_markup: this.fragmentCatalogKeyboard(),
+      });
       return;
     }
     if (rawCmd === "/orders") {
@@ -699,7 +907,7 @@ export class BotHandlers {
       const support = this.store.getSetting("support_username", "@admin");
       await this.sendMessage(
         chatId,
-        `ℹ️ <b>Yordam va Qo‘llanma</b>\n\n` +
+        `${ce("question")} <b>Yordam va Qo‘llanma</b>\n\n` +
           `• /start — Asosiy menyu\n` +
           `• /shop — Market WebApp ilovasi\n` +
           `• /stars — Post Stars & Hisobga Stars\n` +
@@ -707,15 +915,21 @@ export class BotHandlers {
           `• /smm — SMM va Kanal xizmatlari\n` +
           `• /gifts — Giftlar katalogi\n` +
           `• /rent — NFT Gift ijarasi\n` +
+          `• /fragment — Fragment NFT katalogi\n` +
           `• /orders — Buyurtmalar tarixi\n\n` +
-          `💬 Aloqa: ${escHtml(support)}`,
+          `${ce("speech")} Aloqa: ${escHtml(support)}`,
         { reply_markup: this.mainMenuKeyboard() }
       );
       return;
     }
     if (rawCmd === "/ad" && this.isAdmin(userId)) {
       this.clearSession(userId);
-      await this.sendMessage(chatId, "💻 <b>Admin boshqaruv paneli</b>", {
+      await this.sendMessage(
+        chatId,
+        `${ce("laptop")} <b>Admin boshqaruv paneli</b>\n\nKerakli bo‘limni tanlang:`,
+        { reply_markup: this.adminHubInlineKeyboard() }
+      );
+      await this.sendMessage(chatId, `${ce("home")} Tezkor admin menyusi:`, {
         reply_markup: this.adminMenuKeyboard(),
       });
       return;
@@ -844,13 +1058,179 @@ export class BotHandlers {
     // Active FSM Session Flows
     const session = this.getSession(userId);
     if (session.state) {
+      if (this.isAdmin(userId) && session.state === "admin:broadcast") {
+        await this.executeMediaBroadcast(msg, chatId, userId);
+        return;
+      }
       await this.handleSessionMessage(msg, chatId, userId, user, text, session);
       return;
+    }
+
+    // Idle Receipt Upload (fstars receipt_handlers.py parity)
+    if (Array.isArray(msg.photo) || msg.document) {
+      const latestPending = this.store.getLatestPendingOrder(userId);
+      if (latestPending) {
+        await this.handleChatReceipt(msg, chatId, userId, latestPending.order_uid);
+        return;
+      }
+    }
+
+    // Resume pending NFT rental input after server restart (fstars RentalInputFilter parity)
+    if (text) {
+      const pendingRental = this.store.getUserPendingRental(userId);
+      if (pendingRental) {
+        if (pendingRental.status === "awaiting_payment" && isValidTxReference(text)) {
+          if (this.store.submitRentalPaymentTx(pendingRental.id, userId, text)) {
+            const updated = this.store.getRental(pendingRental.id);
+            if (updated) await this.notifyAdminsRentalTx(updated);
+            await this.sendMessage(
+              chatId,
+              `${ce("check")} Tranzaksiya yuborildi! Admin tasdiqlaganidan so‘ng <code>tc://</code> havolasini so‘raymiz.`,
+              { reply_markup: this.mainMenuKeyboard() }
+            );
+            return;
+          }
+        } else if (pendingRental.status === "awaiting_account_link" && isValidTcLink(text)) {
+          if (this.store.submitRentalAccountLink(pendingRental.id, userId, text)) {
+            const updated = this.store.getRental(pendingRental.id);
+            if (updated) await this.notifyAdminsRentalAccountLink(updated);
+            await this.sendMessage(
+              chatId,
+              `${ce("check")} Account havolasi adminga yuborildi! Fragment’da o‘rnatilgach xabar beramiz.`,
+              { reply_markup: this.mainMenuKeyboard() }
+            );
+            return;
+          }
+        }
+      }
     }
 
     await this.sendMessage(chatId, "👇 Menyudan kerakli bo‘limni tanlang:", {
       reply_markup: this.mainMenuKeyboard(),
     });
+  }
+
+  private async handleWebAppData(
+    chatId: number,
+    userId: number,
+    rawData: string
+  ): Promise<void> {
+    let payload: Record<string, any> | null = null;
+    try {
+      payload = JSON.parse(rawData);
+    } catch {
+      payload = null;
+    }
+    if (payload && payload.action === "rent") {
+      const rawId = String(payload.id || "").replace("rent:", "");
+      const nftId = Number(rawId);
+      const nft = Number.isInteger(nftId) ? this.store.getNft(nftId) : null;
+      if (!nft || !nft.is_active) {
+        await this.sendMessage(chatId, `${ce("warning")} Bu NFT hozir ijarada mavjud emas.`);
+        return;
+      }
+      if (!this.getTonWallet()) {
+        await this.sendMessage(chatId, `${ce("warning")} Ijara to‘lov hamyoni sozlanmagan.`);
+        return;
+      }
+      this.setSession(userId, "rent:waiting_days", { nft_id: nftId });
+      await this.sendMessage(
+        chatId,
+        `${ce("diamond")} <b>${escHtml(nft.title)}</b>\n` +
+          `${ce("coin")} Kunlik narx: <b>${formatTon(nft.daily_price_nano)} TON</b>\n\n` +
+          `Ijara muddatini kunlarda kiriting (1–365):`,
+        { reply_markup: this.cancelKeyboard() }
+      );
+      return;
+    }
+    await this.sendMessage(chatId, `${ce("check")} WebApp ma’lumoti qabul qilindi.`, {
+      reply_markup: this.mainMenuKeyboard(),
+    });
+  }
+
+  private async renderFragmentCatalogText(category: string): Promise<string> {
+    if (!this.fragmentService) {
+      return `${ce("diamond")} <b>Fragment NFT Katalog</b>\nXizmat vaqtincha mavjud emas.`;
+    }
+    const data = await this.fragmentService.queryItems({
+      category,
+      limit: 10,
+      offset: 0,
+    });
+    const catTitles: Record<string, string> = {
+      all: "Barcha kategoriyalar",
+      gifts: "🎁 Collectible Giftlar",
+      usernames: "👤 Telegram Usernamelar",
+      numbers: "📱 Anonymous +888 Raqamlar",
+    };
+    const lines = [
+      `${ce("diamond")} <b>Fragment Sotuvdagi NFTlar — ${catTitles[category] || escHtml(category)}</b>\n`,
+      `${ce("gift")} Giftlar: <b>${data.counts.gifts}</b> | ${ce("user")} Usernamelar: <b>${data.counts.usernames}</b> | ${ce("phone")} +888: <b>${data.counts.numbers}</b>\n`,
+    ];
+    for (const item of data.items.slice(0, 10)) {
+      lines.push(
+        `• <a href="${escHtml(item.url)}">${escHtml(item.title)}</a> — <b>${escHtml(item.price_label)}</b>`
+      );
+    }
+    return lines.join("\n");
+  }
+
+  private async executeMediaBroadcast(
+    msg: Record<string, any>,
+    chatId: number,
+    userId: number
+  ): Promise<void> {
+    this.clearSession(userId);
+    const userIds = this.store.getAllUserIds();
+    const statusRes = await this.sendMessage(
+      chatId,
+      `${ce("hourglass")} Rassilka boshlandi (${userIds.length} ta foydalanuvchi)...`,
+      { reply_markup: this.adminMenuKeyboard() }
+    );
+    let sent = 0;
+    let failed = 0;
+    for (const uid of userIds) {
+      let ok = false;
+      const copyRes = await this.bot
+        .callApi("copyMessage", {
+          chat_id: uid,
+          from_chat_id: chatId,
+          message_id: msg.message_id,
+        })
+        .catch(() => null);
+      if (copyRes?.ok) {
+        ok = true;
+      } else if (
+        copyRes &&
+        typeof (copyRes as any).parameters?.retry_after === "number"
+      ) {
+        const waitMs = (Number((copyRes as any).parameters.retry_after) + 0.5) * 1000;
+        await new Promise((r) => setTimeout(r, waitMs));
+        const retryRes = await this.bot
+          .callApi("copyMessage", {
+            chat_id: uid,
+            from_chat_id: chatId,
+            message_id: msg.message_id,
+          })
+          .catch(() => null);
+        ok = Boolean(retryRes?.ok);
+      }
+      if (ok) sent++;
+      else failed++;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    this.store.logAudit(userId, "broadcast", `sent=${sent},failed=${failed}`);
+    const summaryText =
+      `${ce("check")} <b>Rassilka yakunlandi!</b>\n\n` +
+      `${ce("outbox")} Yuborildi: <b>${sent}</b>\n` +
+      `${ce("cross")} Yuborilmadi: <b>${failed}</b>`;
+    if (statusRes?.ok && statusRes.result?.message_id) {
+      await this.editMessageText(chatId, statusRes.result.message_id, summaryText).catch(() =>
+        this.sendMessage(chatId, summaryText, { reply_markup: this.adminMenuKeyboard() })
+      );
+    } else {
+      await this.sendMessage(chatId, summaryText, { reply_markup: this.adminMenuKeyboard() });
+    }
   }
 
   private async sendWelcome(chatId: number, fullName: string, startArg: string): Promise<void> {
@@ -868,29 +1248,45 @@ export class BotHandlers {
 
     if (webappUrl) {
       await this.sendMessage(chatId, welcomeText, {
+        message_effect_id: EFFECT_CELEBRATION,
         reply_markup: {
           inline_keyboard: [
-            [{ text: "🛍 Market’ni ochish", web_app: { url: webappUrl } }],
             [
-              { text: "⭐ Stars", web_app: { url: this.bot.buildViewUrl("stars") } },
-              { text: "💎 Premium & SMM", web_app: { url: this.bot.buildViewUrl("premium") } },
+              this.inlineBtn("Market’ni ochish", {
+                web_app: { url: webappUrl },
+                style: "primary",
+                emojiKey: "rocket",
+              }),
             ],
             [
-              { text: "🎁 Giftlar", web_app: { url: this.bot.buildViewUrl("gifts") } },
-              { text: "🎭 NFT Ijara", web_app: { url: this.bot.buildViewUrl("rent") } },
+              this.inlineBtn("Stars", { web_app: { url: this.bot.buildViewUrl("stars") }, emojiKey: "star" }),
+              this.inlineBtn("Premium & SMM", { web_app: { url: this.bot.buildViewUrl("premium") }, emojiKey: "diamond" }),
             ],
             [
-              { text: "🛒 NFT Sotuv", web_app: { url: this.bot.buildViewUrl("nft") } },
-              { text: "👤 Kabinet", web_app: { url: this.bot.buildViewUrl("orders") } },
+              this.inlineBtn("Giftlar", { web_app: { url: this.bot.buildViewUrl("gifts") }, emojiKey: "gift" }),
+              this.inlineBtn("NFT Ijara", { web_app: { url: this.bot.buildViewUrl("rent") }, emojiKey: "diamond" }),
+            ],
+            [
+              this.inlineBtn("NFT Sotuv", { web_app: { url: this.bot.buildViewUrl("nft") }, emojiKey: "cart" }),
+              this.inlineBtn("Kabinet", { web_app: { url: this.bot.buildViewUrl("orders") }, emojiKey: "user" }),
+            ],
+            [
+              this.inlineBtn("Fragment NFT Katalog", {
+                callback_data: "fragment_catalog:all",
+                style: "success",
+                emojiKey: "diamond",
+              }),
             ],
           ],
         },
       });
     } else {
-      await this.sendMessage(chatId, welcomeText);
+      await this.sendMessage(chatId, welcomeText, {
+        message_effect_id: EFFECT_CELEBRATION,
+      });
     }
 
-    await this.sendMessage(chatId, "👇 Menyudan kerakli bo‘limni tanlang:", {
+    await this.sendMessage(chatId, `${ce("home")} Menyudan kerakli bo‘limni tanlang:`, {
       reply_markup: this.mainMenuKeyboard(),
     });
   }
@@ -901,14 +1297,14 @@ export class BotHandlers {
     const support = this.store.getSetting("support_username", "@admin");
     const ordersUrl = this.bot.buildViewUrl("orders");
     const text =
-      `👤 <b>Shaxsiy kabinet</b>\n\n` +
-      `🆔 ID: <code>${user.user_id}</code>\n` +
-      `💰 Balans: <b>${fmtNum(user.balance)} so‘m</b>\n` +
-      `📊 Jami xaridlar: <b>${fmtNum(user.total_spent)} so‘m</b>\n` +
-      `👥 Taklif qilinganlar: <b>${user.referrals_count || 0} ta</b>\n` +
-      `⏳ Jarayondagi buyurtmalar: <b>${pending} ta</b>\n` +
-      `🎭 Faol NFT ijaralar: <b>${activeRentals} ta</b>\n` +
-      `💬 Yordam: ${escHtml(support)}`;
+      `${ce("user")} <b>Shaxsiy kabinet</b>\n\n` +
+      `${ce("card")} ID: <code>${user.user_id}</code>\n` +
+      `${ce("money")} Balans: <b>${fmtNum(user.balance)} so‘m</b>\n` +
+      `${ce("chart")} Jami xaridlar: <b>${fmtNum(user.total_spent)} so‘m</b>\n` +
+      `${ce("users")} Taklif qilinganlar: <b>${user.referrals_count || 0} ta</b>\n` +
+      `${ce("hourglass")} Jarayondagi buyurtmalar: <b>${pending} ta</b>\n` +
+      `${ce("diamond")} Faol NFT ijaralar: <b>${activeRentals} ta</b>\n` +
+      `${ce("speech")} Yordam: ${escHtml(support)}`;
     await this.sendMessage(
       chatId,
       text,
@@ -916,7 +1312,13 @@ export class BotHandlers {
         ? {
             reply_markup: {
               inline_keyboard: [
-                [{ text: "📱 Kabinetni Market’da ochish", web_app: { url: ordersUrl } }],
+                [
+                  this.inlineBtn("Kabinetni Market’da ochish", {
+                    web_app: { url: ordersUrl },
+                    style: "primary",
+                    emojiKey: "user",
+                  }),
+                ],
               ],
             },
           }
@@ -1563,6 +1965,16 @@ export class BotHandlers {
       return;
     }
 
+    if (data.startsWith("fragment_catalog:")) {
+      const cat = data.slice(17) || "all";
+      await this.answerCallback(cb.id);
+      const fragText = await this.renderFragmentCatalogText(cat);
+      await this.editMessageText(chatId, messageId, fragText, this.fragmentCatalogKeyboard()).catch(
+        () => {}
+      );
+      return;
+    }
+
     if (data.startsWith("pay_ton:")) {
       const orderUid = data.slice(8);
       const order = this.store.getOrderByUid(orderUid);
@@ -1577,21 +1989,29 @@ export class BotHandlers {
       await this.answerCallback(cb.id);
       await this.sendMessage(
         chatId,
-        `💎 <b>TON orqali to‘lov</b>\n\n` +
-          `🆔 Buyurtma: <code>${escHtml(orderUid)}</code>\n` +
-          `🪙 Summa: <b>${formatTon(amountNano)} TON</b>\n` +
-          `🔐 Hamyon: <code>${escHtml(wallet)}</code>\n` +
-          `💬 Izoh: <code>${escHtml(orderUid)}</code>\n\n` +
-          `To‘lovdan keyin «Tekshirish» tugmasini bosing:`,
+        `${ce("diamond")} <b>TON orqali to‘lov</b>\n\n` +
+          `${ce("card")} Buyurtma: <code>${escHtml(orderUid)}</code>\n` +
+          `${ce("coin")} Summa: <b>${formatTon(amountNano)} TON</b>\n` +
+          `${ce("lock")} Hamyon: <code>${escHtml(wallet)}</code>\n` +
+          `${ce("memo")} Izoh: <code>${escHtml(orderUid)}</code>\n\n` +
+          `To‘lovdan keyin «To‘lovni avto-tekshirish» tugmasini bosing:`,
         {
-          reply_markup: {
-            inline_keyboard: [
-              [{ text: "💎 Tonkeeper’da ochish", url: tonUrl }],
-              [{ text: "🔍 To‘lovni tekshirish", callback_data: `verify_ton:${orderUid}` }],
-            ],
-          },
+          reply_markup: this.tonPaymentInlineKeyboard(orderUid, tonUrl),
         }
       );
+      return;
+    }
+
+    if (data.startsWith("back_invoice:")) {
+      const orderUid = data.slice(13);
+      const order = this.store.getOrderByUid(orderUid);
+      const user = this.store.getUserById(userId);
+      if (!order || !user || order.user_id !== userId || order.status !== "pending") {
+        await this.answerCallback(cb.id, "Buyurtma topilmadi yoki to‘langan.", true);
+        return;
+      }
+      await this.answerCallback(cb.id);
+      await this.sendOrderPaymentInvoice(chatId, user, order);
       return;
     }
 
@@ -1699,7 +2119,15 @@ export class BotHandlers {
     }
 
     // Admin Moderation Callbacks
-    if (data.startsWith("mod_") || data.startsWith("rent_") || data.startsWith("adm_") || data.startsWith("cms_") || data.startsWith("prod_")) {
+    if (
+      data.startsWith("mod_") ||
+      data.startsWith("rent_") ||
+      data.startsWith("rentadmin_") ||
+      data.startsWith("adm_") ||
+      data.startsWith("admin_") ||
+      data.startsWith("cms_") ||
+      data.startsWith("prod_")
+    ) {
       if (!this.isAdmin(userId)) {
         await this.answerCallback(cb.id, "Siz admin emassiz.", true);
         return;
@@ -1709,137 +2137,360 @@ export class BotHandlers {
   }
 
   // ----- Admin Panel Helpers & Callbacks -----
-  private async sendAdminStats(chatId: number): Promise<void> {
+  private async sendAdminStats(chatId: number, editMessageId?: number): Promise<void> {
     const stats = this.store.getOrderStats();
     const usersCount = this.store.countUsers();
     const pendingRentals = this.store.getPendingRentals(100).length;
-    await this.sendMessage(
-      chatId,
-      `📊 <b>Tizim statistikasi</b>\n\n` +
-        `👥 Foydalanuvchilar: <b>${fmtNum(usersCount)}</b>\n` +
-        `📦 Jami buyurtmalar: <b>${fmtNum(stats.total_orders)}</b>\n` +
-        `💰 Jami tushum: <b>${fmtNum(stats.total_revenue)} so‘m</b>\n` +
-        `📅 Bugungi buyurtmalar: <b>${fmtNum(stats.today_orders)}</b>\n` +
-        `💵 Bugungi tushum: <b>${fmtNum(stats.today_revenue)} so‘m</b>\n` +
-        `🎭 Kutilayotgan NFT ijaralar: <b>${pendingRentals}</b>`
-    );
+    const text =
+      `${ce("chart")} <b>Tizim statistikasi</b>\n\n` +
+      `${ce("users")} Jami foydalanuvchilar: <b>${fmtNum(usersCount)}</b>\n` +
+      `${ce("bag")} Jami buyurtmalar: <b>${fmtNum(stats.total_orders)}</b>\n` +
+      `${ce("money")} Jami tushum: <b>${fmtNum(stats.total_revenue)} so‘m</b>\n\n` +
+      `${ce("calendar")} Bugungi buyurtmalar: <b>${fmtNum(stats.today_orders)}</b>\n` +
+      `${ce("chart_up")} Bugungi tushum: <b>${fmtNum(stats.today_revenue)} so‘m</b>\n` +
+      `${ce("diamond")} Kutilayotgan NFT ijaralar: <b>${pendingRentals}</b>`;
+    const markup = {
+      inline_keyboard: [
+        [this.inlineBtn("SQLite Baza Backup olish", { callback_data: "admin_backup_db", style: "primary", emojiKey: "inbox" })],
+        [this.inlineBtn("Admin Panel", { callback_data: "adm_nav:hub", emojiKey: "home" })],
+      ],
+    };
+    if (editMessageId) {
+      await this.editMessageText(chatId, editMessageId, text, markup);
+    } else {
+      await this.sendMessage(chatId, text, { reply_markup: markup });
+    }
   }
 
-  private async sendAdminPricing(chatId: number): Promise<void> {
+  private async sendAdminPricing(chatId: number, editMessageId?: number): Promise<void> {
     const price = this.store.getIntSetting("post_star_price_uzs", 250);
+    const minStars = this.store.getIntSetting("min_post_stars", 1);
     const markup = this.store.getIntSetting("price_markup_percent", 20);
     const autoPrice = this.store.getSetting("auto_price_enabled", "1") === "1";
     const autoV2 = this.store.getSetting("apilarim_auto_fulfill", "1") === "1";
-    await this.sendMessage(
-      chatId,
-      `💰 <b>Tarif va narxlar</b>\n\n` +
-        `⭐ Post Star narxi: <b>${fmtNum(price)} so‘m / ⭐</b>\n` +
-        `🤖 Avtonarx (Gifter): <b>${autoPrice ? "Yoqilgan ✅" : "O‘chirilgan ❌"}</b>\n` +
-        `📈 Ustama: <b>${markup}%</b>\n` +
-        `⚡ Apilarim v2 Avto-bajarish: <b>${autoV2 ? "Yoqilgan ✅" : "O‘chirilgan ❌"}</b>`,
-      {
-        reply_markup: {
-          inline_keyboard: [
-            [{ text: "⭐ Post Star narxini o‘zgartirish", callback_data: "adm_set_star_price" }],
-            [{ text: "📈 Ustama % o‘zgartirish", callback_data: "adm_set_markup" }],
-            [{ text: autoPrice ? "🤖 Avtonarxni o‘chirish" : "🤖 Avtonarxni yoqish", callback_data: "adm_toggle_auto" }],
-            [{ text: autoV2 ? "⚡ v2 Avto-bajarishni o‘chirish" : "⚡ v2 Avto-bajarishni yoqish", callback_data: "adm_toggle_v2" }],
+    const text =
+      `${ce("money")} <b>Tarif va narxlar</b>\n\n` +
+      `${ce("star")} Post Star narxi: <b>${fmtNum(price)} so‘m / ⭐</b>\n` +
+      `${ce("target")} Minimal Post Stars: <b>${minStars} ⭐</b>\n` +
+      `${ce("robot")} Avtonarx (Gifter): <b>${autoPrice ? "Yoqilgan ✅" : "O‘chirilgan ❌"}</b>\n` +
+      `${ce("chart_up")} Ustama: <b>${markup}%</b>\n` +
+      `${ce("bolt")} Apilarim v2 Avto-bajarish: <b>${autoV2 ? "Yoqilgan ✅" : "O‘chirilgan ❌"}</b>`;
+    const replyMarkup = {
+      inline_keyboard: [
+        [this.inlineBtn("Post Star narxini tahrirlash", { callback_data: "adm_set_star_price", style: "primary", emojiKey: "star" })],
+        [
+          this.inlineBtn(`Avtonarx: ${autoPrice ? "Yoqilgan" : "O‘chirilgan"}`, {
+            callback_data: "adm_toggle_auto",
+            style: autoPrice ? "success" : "danger",
+            emojiKey: "robot",
+          }),
+          this.inlineBtn(`Ustama: ${markup}%`, { callback_data: "adm_set_markup", emojiKey: "chart_up" }),
+        ],
+        [
+          this.inlineBtn(`v2 Avto-bajarish: ${autoV2 ? "Yoqilgan" : "O‘chirilgan"}`, {
+            callback_data: "adm_toggle_v2",
+            style: autoV2 ? "success" : "danger",
+            emojiKey: "bolt",
+          }),
+        ],
+        [
+          this.inlineBtn("Giftlar", { callback_data: "prod_cat:gift", emojiKey: "gift" }),
+          this.inlineBtn("Premiumlar", { callback_data: "prod_cat:premium", emojiKey: "diamond" }),
+        ],
+        [
+          this.inlineBtn("Hisobga Stars", { callback_data: "prod_cat:stars", emojiKey: "stars" }),
+          this.inlineBtn("SMM xizmatlar", { callback_data: "prod_cat:smm", emojiKey: "chart_up" }),
+        ],
+        [this.inlineBtn("Admin Panel", { callback_data: "adm_nav:hub", emojiKey: "home" })],
+      ],
+    };
+    if (editMessageId) {
+      await this.editMessageText(chatId, editMessageId, text, replyMarkup);
+    } else {
+      await this.sendMessage(chatId, text, { reply_markup: replyMarkup });
+    }
+  }
+
+  private async sendAdminProducts(
+    chatId: number,
+    category: ProductCategory | null = null,
+    editMessageId?: number
+  ): Promise<void> {
+    if (!category) {
+      const products = this.store.getAllProducts();
+      const text = `${ce("bag")} <b>Mahsulotlar boshqaruvi</b> (${products.length} ta)\nBo‘limni tanlang:`;
+      const markup = {
+        inline_keyboard: [
+          [
+            this.inlineBtn("Giftlar", { callback_data: "prod_cat:gift", emojiKey: "gift" }),
+            this.inlineBtn("Premium", { callback_data: "prod_cat:premium", emojiKey: "diamond" }),
           ],
-        },
+          [
+            this.inlineBtn("Hisobga Stars", { callback_data: "prod_cat:stars", emojiKey: "stars" }),
+            this.inlineBtn("SMM xizmatlar", { callback_data: "prod_cat:smm", emojiKey: "chart_up" }),
+          ],
+          [this.inlineBtn("Yangi mahsulot qo‘shish", { callback_data: "prod_add", style: "primary", emojiKey: "plus" })],
+          [this.inlineBtn("Admin Panel", { callback_data: "adm_nav:hub", emojiKey: "home" })],
+        ],
+      };
+      if (editMessageId) {
+        await this.editMessageText(chatId, editMessageId, text, markup);
+      } else {
+        await this.sendMessage(chatId, text, { reply_markup: markup });
       }
-    );
-  }
+      return;
+    }
 
-  private async sendAdminProducts(chatId: number): Promise<void> {
-    const products = this.store.getAllProducts();
-    const inlineRows: Array<Array<Record<string, unknown>>> = products.slice(0, 20).map((p) => [
-      {
-        text: `${p.is_active ? "✅" : "🚫"} [${p.category}] ${p.title} (${fmtNum(p.price_uzs)})`,
-        callback_data: `prod_toggle:${p.id}`,
-      },
+    const products = this.store.getProductsByCategory(category, false);
+    const inlineRows: Array<Array<Record<string, unknown>>> = products.slice(0, 25).map((p) => [
+      this.inlineBtn(`${p.is_active ? "✅" : "🚫"} ${p.title} — ${fmtNum(p.price_uzs)} so‘m`, {
+        callback_data: `prod_item:${p.id}`,
+      }),
     ]);
-    inlineRows.push([{ text: "➕ Yangi mahsulot qo‘shish", callback_data: "prod_add" }]);
-    await this.sendMessage(
-      chatId,
-      `📦 <b>Mahsulotlar boshqaruvi</b> (${products.length} ta)\nBosish orqali yoqing/o‘chiring:`,
-      { reply_markup: { inline_keyboard: inlineRows } }
-    );
+    inlineRows.push([
+      this.inlineBtn("Yangi qo‘shish", {
+        callback_data: `prod_add:${category}`,
+        style: "primary",
+        emojiKey: "plus",
+      }),
+      this.inlineBtn("Orqaga", { callback_data: "adm_nav:pricing", emojiKey: "home" }),
+    ]);
+    const text = `${ce("bag")} <b>${escHtml(category.toUpperCase())} mahsulotlari</b> (${products.length} ta)\nTahrirlash uchun tanlang:`;
+    const markup = { inline_keyboard: inlineRows };
+    if (editMessageId) {
+      await this.editMessageText(chatId, editMessageId, text, markup);
+    } else {
+      await this.sendMessage(chatId, text, { reply_markup: markup });
+    }
   }
 
-  private async sendAdminCmsList(chatId: number): Promise<void> {
+  private async sendAdminProductItem(
+    chatId: number,
+    productId: number,
+    editMessageId?: number
+  ): Promise<void> {
+    const product = this.store.getProductById(productId);
+    if (!product) return;
+    const statusLabel = product.is_active
+      ? `${ce("check")} Faol`
+      : `${ce("cross")} O‘chirilgan`;
+    const text =
+      `${ce("bag")} <b>${escHtml(product.title)}</b>\n` +
+      `${ce("folder")} Bo‘lim: <b>${escHtml(product.category)}</b>\n` +
+      `${ce("money")} Narx: <b>${fmtNum(product.price_uzs)} so‘m</b>\n` +
+      `${ce("sparkle")} Holat: ${statusLabel}`;
+    const markup = {
+      inline_keyboard: [
+        [
+          this.inlineBtn(product.is_active ? "O‘chirish" : "Yoqish", {
+            callback_data: `prod_toggle:${product.id}`,
+            style: product.is_active ? "danger" : "success",
+            emojiKey: product.is_active ? "cross" : "check",
+          }),
+          this.inlineBtn("Narxni tahrirlash", {
+            callback_data: `prod_edit_price:${product.id}`,
+            style: "primary",
+            emojiKey: "edit",
+          }),
+        ],
+        [
+          this.inlineBtn("O‘chirib tashlash", {
+            callback_data: `prod_delete:${product.id}`,
+            style: "danger",
+            emojiKey: "cross",
+          }),
+          this.inlineBtn("Ro‘yxatga qaytish", {
+            callback_data: `prod_cat:${product.category}`,
+            emojiKey: "home",
+          }),
+        ],
+      ],
+    };
+    if (editMessageId) {
+      await this.editMessageText(chatId, editMessageId, text, markup);
+    } else {
+      await this.sendMessage(chatId, text, { reply_markup: markup });
+    }
+  }
+
+  private async sendAdminCmsList(chatId: number, editMessageId?: number): Promise<void> {
     const texts = this.store.getAllTexts();
     const inlineRows: Array<Array<Record<string, unknown>>> = texts.map((t) => [
-      { text: `${t.label} (${t.key})`, callback_data: `cms_view:${t.key}` },
+      this.inlineBtn(`${t.label} (${t.key})`, {
+        callback_data: `cms_view:${t.key}`,
+        emojiKey: t.category === "message" ? "speech" : "sparkle",
+      }),
     ]);
-    await this.sendMessage(
-      chatId,
-      "📝 <b>Bot matnlari va tugmalari (CMS)</b>\nTahrirlash uchun tanlang:",
-      { reply_markup: { inline_keyboard: inlineRows } }
-    );
+    inlineRows.push([this.inlineBtn("Admin Panel", { callback_data: "adm_nav:hub", emojiKey: "home" })]);
+    const text = `${ce("memo")} <b>Bot matnlari va tugmalari (CMS)</b>\nTahrirlash uchun tanlang:`;
+    const markup = { inline_keyboard: inlineRows };
+    if (editMessageId) {
+      await this.editMessageText(chatId, editMessageId, text, markup);
+    } else {
+      await this.sendMessage(chatId, text, { reply_markup: markup });
+    }
   }
 
-  private async sendAdminReferral(chatId: number): Promise<void> {
+  private async sendAdminReferral(chatId: number, editMessageId?: number): Promise<void> {
     const enabled = this.store.getSetting("ref_enabled", "1") === "1";
     const type = this.store.getSetting("ref_bonus_type", "purchase");
     const amount = this.store.getIntSetting("ref_bonus_amount", 5);
-    await this.sendMessage(
-      chatId,
-      `🤝 <b>Referal boshqaruvi</b>\n\n` +
-        `Holat: <b>${enabled ? "Yoqilgan ✅" : "O‘chirilgan ❌"}</b>\n` +
-        `Turi: <b>${type === "purchase" ? "Xariddan %" : "Ro‘yxatdan o‘tish"}</b>\n` +
-        `Miqdor: <b>${amount}${type === "purchase" ? "%" : " so‘m"}</b>`,
-      {
-        reply_markup: {
-          inline_keyboard: [
-            [{ text: enabled ? "❌ O‘chirish" : "✅ Yoqish", callback_data: "adm_ref_toggle" }],
-            [{ text: "✏️ Bonus miqdorini o‘zgartirish", callback_data: "adm_ref_amount" }],
-          ],
-        },
-      }
-    );
+    const text =
+      `${ce("handshake")} <b>Referal boshqaruvi</b>\n\n` +
+      `Holat: <b>${enabled ? "Yoqilgan ✅" : "O‘chirilgan ❌"}</b>\n` +
+      `Turi: <b>${type === "purchase" ? "Xariddan %" : "Ro‘yxatdan o‘tish (qat’iy)"}</b>\n` +
+      `Miqdor: <b>${amount}${type === "purchase" ? "%" : " so‘m"}</b>`;
+    const markup = {
+      inline_keyboard: [
+        [
+          this.inlineBtn(enabled ? "O‘chirish" : "Yoqish", {
+            callback_data: "adm_ref_toggle",
+            style: enabled ? "danger" : "success",
+            emojiKey: enabled ? "cross" : "check",
+          }),
+          this.inlineBtn("Bonus turini almashtirish", {
+            callback_data: "adm_ref_switch_type",
+            style: "primary",
+            emojiKey: "refresh",
+          }),
+        ],
+        [this.inlineBtn("Bonus miqdorini o‘zgartirish", { callback_data: "adm_ref_amount", emojiKey: "edit" })],
+        [this.inlineBtn("Admin Panel", { callback_data: "adm_nav:hub", emojiKey: "home" })],
+      ],
+    };
+    if (editMessageId) {
+      await this.editMessageText(chatId, editMessageId, text, markup);
+    } else {
+      await this.sendMessage(chatId, text, { reply_markup: markup });
+    }
   }
 
-  private async sendAdminSettings(chatId: number): Promise<void> {
+  private async sendAdminSettings(chatId: number, editMessageId?: number): Promise<void> {
     const card = this.store.getSetting("card_number", "8600 0000 0000 0000");
     const holder = this.store.getSetting("card_holder", "Admin Name");
     const tonWallet = this.getTonWallet() || "Sozlanmagan";
     const support = this.store.getSetting("support_username", "@admin");
-    await this.sendMessage(
-      chatId,
-      `💳 <b>Karta va sozlamalar</b>\n\n` +
-        `💳 Karta: <code>${escHtml(card)}</code>\n` +
-        `👤 Karta egasi: <b>${escHtml(holder)}</b>\n` +
-        `💎 TON hamyon: <code>${escHtml(tonWallet)}</code>\n` +
-        `💬 Yordam: ${escHtml(support)}`,
-      {
-        reply_markup: {
-          inline_keyboard: [
-            [{ text: "💳 Karta raqamini o‘zgartirish", callback_data: "adm_setting:card_number" }],
-            [{ text: "👤 Karta egasini o‘zgartirish", callback_data: "adm_setting:card_holder" }],
-            [{ text: "💎 TON hamyonni o‘zgartirish", callback_data: "adm_setting:ton_wallet" }],
-            [{ text: "💬 Support @username", callback_data: "adm_setting:support_username" }],
-          ],
-        },
-      }
-    );
+    const starsRate = this.store.getIntSetting("stars_uzs_rate", 250);
+    const tonRate = this.store.getIntSetting("ton_uzs_rate", 35000);
+    const minStars = this.store.getIntSetting("min_post_stars", 1);
+    const text =
+      `${ce("card")} <b>Karta va sozlamalar</b>\n\n` +
+      `${ce("card")} Karta: <code>${escHtml(card)}</code>\n` +
+      `${ce("user")} Karta egasi: <b>${escHtml(holder)}</b>\n` +
+      `${ce("diamond")} TON hamyon: <code>${escHtml(tonWallet)}</code>\n` +
+      `${ce("star")} 1 Telegram Star kursi: <b>${fmtNum(starsRate)} so‘m</b>\n` +
+      `${ce("coin")} 1 TON kursi: <b>${fmtNum(tonRate)} so‘m</b>\n` +
+      `${ce("target")} Min Post Stars: <b>${minStars}</b>\n` +
+      `${ce("speech")} Yordam: ${escHtml(support)}`;
+    const markup = {
+      inline_keyboard: [
+        [
+          this.inlineBtn("Karta raqami", { callback_data: "adm_setting:card_number", emojiKey: "card" }),
+          this.inlineBtn("Karta egasi", { callback_data: "adm_setting:card_holder", emojiKey: "user" }),
+        ],
+        [
+          this.inlineBtn("TON hamyon", { callback_data: "adm_setting:ton_wallet", emojiKey: "diamond" }),
+          this.inlineBtn("Support @username", { callback_data: "adm_setting:support_username", emojiKey: "speech" }),
+        ],
+        [
+          this.inlineBtn("Stars kursi", { callback_data: "adm_setting:stars_uzs_rate", emojiKey: "star" }),
+          this.inlineBtn("TON kursi", { callback_data: "adm_setting:ton_uzs_rate", emojiKey: "coin" }),
+        ],
+        [
+          this.inlineBtn("Min Post Stars", { callback_data: "adm_setting:min_post_stars", emojiKey: "target" }),
+        ],
+        [this.inlineBtn("Admin Panel", { callback_data: "adm_nav:hub", emojiKey: "home" })],
+      ],
+    };
+    if (editMessageId) {
+      await this.editMessageText(chatId, editMessageId, text, markup);
+    } else {
+      await this.sendMessage(chatId, text, { reply_markup: markup });
+    }
   }
 
-  private async sendAdminRentPanel(chatId: number): Promise<void> {
+  private async sendAdminRentPanel(chatId: number, editMessageId?: number): Promise<void> {
     const nfts = this.store.getNfts(false);
     const pending = this.store.getPendingRentals(20);
-    await this.sendMessage(
-      chatId,
-      `🎭 <b>NFT ijara boshqaruvi</b>\n\n` +
-        `Jami NFT’lar: <b>${nfts.length}</b>\n` +
-        `Kutilayotgan ijaralar: <b>${pending.length}</b>`,
-      {
-        reply_markup: {
-          inline_keyboard: [
-            [{ text: "➕ Yangi NFT qo‘shish", callback_data: "adm_rent_add" }],
-          ],
-        },
-      }
-    );
+    const wallet = this.getTonWallet();
+    const text =
+      `${ce("diamond")} <b>NFT ijara boshqaruvi</b>\n\n` +
+      `${ce("lock")} TON hamyon: <b>${wallet ? "o‘rnatilgan" : "o‘rnatilmagan"}</b>\n` +
+      `${ce("bag")} Jami NFT’lar: <b>${nfts.length}</b>\n` +
+      `${ce("hourglass")} Kutilayotgan ijaralar: <b>${pending.length}</b>`;
+    const markup = {
+      inline_keyboard: [
+        [
+          this.inlineBtn("NFTlar ro‘yxati", { callback_data: "rentadmin_list", style: "primary", emojiKey: "diamond" }),
+          this.inlineBtn("Ochiq ijaralar", { callback_data: "rentadmin_orders", emojiKey: "memo" }),
+        ],
+        [
+          this.inlineBtn("API dan NFT yuklash", { callback_data: "rentadmin_sync_api", style: "success", emojiKey: "refresh" }),
+          this.inlineBtn("Yangi NFT qo‘shish", { callback_data: "rentadmin_add", style: "primary", emojiKey: "plus" }),
+        ],
+        [this.inlineBtn("Admin Panel", { callback_data: "adm_nav:hub", emojiKey: "home" })],
+      ],
+    };
+    if (editMessageId) {
+      await this.editMessageText(chatId, editMessageId, text, markup);
+    } else {
+      await this.sendMessage(chatId, text, { reply_markup: markup });
+    }
+  }
+
+  private async sendAdminRentItems(chatId: number, editMessageId?: number): Promise<void> {
+    const items = this.store.getNfts(false);
+    const rows: Array<Array<Record<string, unknown>>> = items.slice(0, 25).map((n) => [
+      this.inlineBtn(`${n.is_active ? "✅" : "🚫"} ${n.title} — ${formatTon(n.daily_price_nano)} TON/kun`, {
+        callback_data: `rentadmin_item:${n.id}`,
+      }),
+    ]);
+    rows.push([
+      this.inlineBtn("Yangi NFT qo‘shish", { callback_data: "rentadmin_add", style: "primary", emojiKey: "plus" }),
+      this.inlineBtn("Orqaga", { callback_data: "rentadmin_back", emojiKey: "home" }),
+    ]);
+    const text = `${ce("diamond")} <b>NFT ijarasi: inventar</b>\n\nNFT’ni tanlab, ijarani boshqaring:`;
+    const markup = { inline_keyboard: rows };
+    if (editMessageId) {
+      await this.editMessageText(chatId, editMessageId, text, markup);
+    } else {
+      await this.sendMessage(chatId, text, { reply_markup: markup });
+    }
+  }
+
+  private async sendAdminRentItemDetail(
+    chatId: number,
+    nftId: number,
+    editMessageId?: number
+  ): Promise<void> {
+    const nft = this.store.getNft(nftId);
+    if (!nft) return;
+    const text =
+      `${ce("diamond")} <b>${escHtml(nft.title)}</b>\n` +
+      `${ce("target")} Manzil: <code>${escHtml(nft.nft_address)}</code>\n` +
+      `${ce("coin")} Kunlik narx: <b>${formatTon(nft.daily_price_nano)} TON</b>\n` +
+      `${ce("sparkle")} Holat: <b>${nft.is_active ? "Faol ✅" : "O‘chirilgan 🚫"}</b>`;
+    const markup = {
+      inline_keyboard: [
+        [
+          this.inlineBtn(nft.is_active ? "O‘chirish" : "Yoqish", {
+            callback_data: `rentadmin_toggle:${nft.id}`,
+            style: nft.is_active ? "danger" : "success",
+          }),
+          this.inlineBtn("Narxni o‘zgartirish", {
+            callback_data: `rentadmin_price:${nft.id}`,
+            style: "primary",
+            emojiKey: "edit",
+          }),
+        ],
+        [this.inlineBtn("Ro‘yxatga qaytish", { callback_data: "rentadmin_list", emojiKey: "home" })],
+      ],
+    };
+    if (editMessageId) {
+      await this.editMessageText(chatId, editMessageId, text, markup);
+    } else {
+      await this.sendMessage(chatId, text, { reply_markup: markup });
+    }
   }
 
   private async sendDatabaseBackup(chatId: number, adminId: number): Promise<void> {
@@ -1980,6 +2631,34 @@ export class BotHandlers {
 
     await this.answerCallback(cb.id);
 
+    if (data.startsWith("adm_nav:")) {
+      const target = data.slice(8);
+      if (target === "hub") {
+        await this.editMessageText(
+          chatId,
+          messageId,
+          `${ce("laptop")} <b>Admin boshqaruv paneli</b>\n\nKerakli bo‘limni tanlang:`,
+          this.adminHubInlineKeyboard()
+        );
+      } else if (target === "cms") {
+        await this.sendAdminCmsList(chatId, messageId);
+      } else if (target === "pricing") {
+        await this.sendAdminPricing(chatId, messageId);
+      } else if (target === "referral") {
+        await this.sendAdminReferral(chatId, messageId);
+      } else if (target === "settings") {
+        await this.sendAdminSettings(chatId, messageId);
+      } else if (target === "stats") {
+        await this.sendAdminStats(chatId, messageId);
+      }
+      return;
+    }
+
+    if (data === "admin_backup_db") {
+      await this.sendDatabaseBackup(chatId, userId);
+      return;
+    }
+
     // Pricing & Settings callbacks
     if (data === "adm_set_star_price") {
       this.setSession(userId, "admin:star_price", {});
@@ -2000,19 +2679,25 @@ export class BotHandlers {
       const next = cur === "1" ? "0" : "1";
       this.store.setSetting("auto_price_enabled", next);
       if (next === "1") await this.fulfillment.syncPostStarPrice();
-      await this.sendAdminPricing(chatId);
+      await this.sendAdminPricing(chatId, messageId);
       return;
     }
     if (data === "adm_toggle_v2") {
       const cur = this.store.getSetting("apilarim_auto_fulfill", "1");
       this.store.setSetting("apilarim_auto_fulfill", cur === "1" ? "0" : "1");
-      await this.sendAdminPricing(chatId);
+      await this.sendAdminPricing(chatId, messageId);
       return;
     }
     if (data === "adm_ref_toggle") {
       const cur = this.store.getSetting("ref_enabled", "1");
       this.store.setSetting("ref_enabled", cur === "1" ? "0" : "1");
-      await this.sendAdminReferral(chatId);
+      await this.sendAdminReferral(chatId, messageId);
+      return;
+    }
+    if (data === "adm_ref_switch_type") {
+      const cur = this.store.getSetting("ref_bonus_type", "purchase");
+      this.store.setSetting("ref_bonus_type", cur === "purchase" ? "register" : "purchase");
+      await this.sendAdminReferral(chatId, messageId);
       return;
     }
     if (data === "adm_ref_amount") {
@@ -2030,7 +2715,97 @@ export class BotHandlers {
       });
       return;
     }
-    if (data === "adm_rent_add") {
+
+    // Rent Admin callbacks (fstars rent_admin.py parity)
+    if (data === "rentadmin_back") {
+      await this.sendAdminRentPanel(chatId, messageId);
+      return;
+    }
+    if (data === "rentadmin_list") {
+      await this.sendAdminRentItems(chatId, messageId);
+      return;
+    }
+    if (data === "rentadmin_sync_api") {
+      const resp = await this.apilarim.getRentGifts({ limit: 50 }).catch(() => null);
+      const rawItems = resp?.ok ? (resp.result as any)?.items || [] : [];
+      let added = 0;
+      for (const item of rawItems) {
+        const title = String(item.nft_name || item.title || "").trim().slice(0, 80);
+        const addr = String(item.nft_address || "").trim();
+        const nano = parseTonAmount(String(item.daily_price_ton || item.price_ton || "1"));
+        if (!title || !isValidTonAddress(addr) || !nano) continue;
+        try {
+          this.store.createNft(title, addr, nano);
+          added++;
+        } catch {
+          // duplicate nft_address
+        }
+      }
+      this.store.logAudit(userId, "sync_rent_nfts_api", `added=${added}`);
+      await this.sendMessage(chatId, `${ce("check")} API’dan <b>${added} ta</b> yangi NFT yuklandi.`);
+      await this.sendAdminRentItems(chatId);
+      return;
+    }
+    if (data === "rentadmin_orders") {
+      const rentals = this.store.getPendingRentals(20);
+      if (!rentals.length) {
+        await this.sendMessage(chatId, `${ce("check")} Ochiq ijara buyurtmalari yo‘q.`);
+        return;
+      }
+      for (const r of rentals) {
+        let kb: Record<string, unknown> | undefined;
+        if (r.status === "awaiting_review") {
+          kb = {
+            inline_keyboard: [
+              [this.inlineBtn("To‘lov tekshirildi", { callback_data: `rent_payment_ok:${r.id}`, style: "success", emojiKey: "check" })],
+            ],
+          };
+        } else if (r.status === "install_pending") {
+          kb = {
+            inline_keyboard: [
+              [this.inlineBtn("Transferni tekshirdim — boshlash", { callback_data: `rent_activate:${r.id}`, style: "success", emojiKey: "check" })],
+            ],
+          };
+        } else if (r.status === "removal_pending") {
+          kb = {
+            inline_keyboard: [
+              [this.inlineBtn("NFT olib tashlandi", { callback_data: `rent_remove_done:${r.id}`, style: "success", emojiKey: "check" })],
+            ],
+          };
+        }
+        await this.sendMessage(
+          chatId,
+          `${ce("diamond")} <b>${escHtml(r.nft_title)}</b>\n` +
+            `${ce("card")} Buyurtma: <code>${escHtml(r.rental_uid)}</code>\n` +
+            `${ce("user")} Foydalanuvchi: <code>${r.user_id}</code>\n` +
+            `${ce("hourglass")} Holat: <b>${escHtml(r.status)}</b>\n` +
+            `${ce("target")} Manzil: <code>${escHtml(r.nft_address)}</code>`,
+          kb ? { reply_markup: kb } : {}
+        );
+      }
+      return;
+    }
+    if (data.startsWith("rentadmin_item:")) {
+      const nftId = Number(data.slice(15));
+      await this.sendAdminRentItemDetail(chatId, nftId, messageId);
+      return;
+    }
+    if (data.startsWith("rentadmin_toggle:")) {
+      const nftId = Number(data.slice(17));
+      this.store.toggleNft(nftId);
+      this.store.logAudit(userId, "toggle_rent_nft", String(nftId));
+      await this.sendAdminRentItemDetail(chatId, nftId, messageId);
+      return;
+    }
+    if (data.startsWith("rentadmin_price:")) {
+      const nftId = Number(data.slice(16));
+      this.setSession(userId, "admin:rent_edit_price", { nft_id: nftId });
+      await this.sendMessage(chatId, "Yangi kunlik narxni TON’da kiriting (masalan: 0.5):", {
+        reply_markup: this.cancelKeyboard(),
+      });
+      return;
+    }
+    if (data === "adm_rent_add" || data === "rentadmin_add") {
       this.setSession(userId, "admin:rent_add_title", {});
       await this.sendMessage(chatId, "Yangi NFT nomini kiriting (masalan: Plush Pepe #1):", {
         reply_markup: this.cancelKeyboard(),
@@ -2038,12 +2813,40 @@ export class BotHandlers {
       return;
     }
 
-    // Products callbacks
+    // Products callbacks (fstars admin_panel.py parity)
+    if (data.startsWith("prod_cat:")) {
+      const cat = data.slice(9) as ProductCategory;
+      await this.sendAdminProducts(chatId, cat, messageId);
+      return;
+    }
+    if (data.startsWith("prod_item:")) {
+      const pid = Number(data.slice(10));
+      await this.sendAdminProductItem(chatId, pid, messageId);
+      return;
+    }
     if (data.startsWith("prod_toggle:")) {
       const pid = Number(data.slice(12));
       this.store.toggleProduct(pid);
       this.store.logAudit(userId, "toggle_product", String(pid));
-      await this.sendAdminProducts(chatId);
+      await this.sendAdminProductItem(chatId, pid, messageId);
+      return;
+    }
+    if (data.startsWith("prod_edit_price:")) {
+      const pid = Number(data.slice(16));
+      this.setSession(userId, "admin:prod_edit_price", { product_id: pid });
+      await this.sendMessage(chatId, `${ce("money")} Yangi narxni so‘mda kiriting:`, {
+        reply_markup: this.cancelKeyboard(),
+      });
+      return;
+    }
+    if (data.startsWith("prod_delete:")) {
+      const pid = Number(data.slice(12));
+      const p = this.store.getProductById(pid);
+      if (p) {
+        this.store.deleteProduct(pid);
+        this.store.logAudit(userId, "delete_product", `${pid}:${p.title}`);
+        await this.sendAdminProducts(chatId, p.category, messageId);
+      }
       return;
     }
     if (data === "prod_add") {
@@ -2055,23 +2858,37 @@ export class BotHandlers {
       );
       return;
     }
+    if (data.startsWith("prod_add:")) {
+      const cat = data.slice(9) as ProductCategory;
+      this.setSession(userId, "admin:prod_add_title", { category: cat });
+      await this.sendMessage(chatId, "Mahsulot nomini kiriting (3–80 belgi):", {
+        reply_markup: this.cancelKeyboard(),
+      });
+      return;
+    }
 
     // CMS callbacks
+    if (data === "cms_back") {
+      await this.sendAdminCmsList(chatId, messageId);
+      return;
+    }
     if (data.startsWith("cms_view:")) {
       const key = data.slice(9);
       const entry = this.store.getTextEntry(key);
       if (!entry) return;
-      await this.sendMessage(
+      await this.editMessageText(
         chatId,
-        `📝 <b>${escHtml(entry.label)}</b> (<code>${escHtml(entry.key)}</code>)\n\n` +
+        messageId,
+        `${ce("memo")} <b>${escHtml(entry.label)}</b> (<code>${escHtml(entry.key)}</code>)\n\n` +
           `<b>Joriy qiymat:</b>\n<pre>${escHtml(entry.value)}</pre>`,
         {
-          reply_markup: {
-            inline_keyboard: [
-              [{ text: "✏️ Tahrirlash", callback_data: `cms_edit:${key}` }],
-              [{ text: "♻️ Asliga qaytarish", callback_data: `cms_reset:${key}` }],
+          inline_keyboard: [
+            [
+              this.inlineBtn("Tahrirlash", { callback_data: `cms_edit:${key}`, style: "primary", emojiKey: "edit" }),
+              this.inlineBtn("Asliga qaytarish", { callback_data: `cms_reset:${key}`, style: "danger", emojiKey: "refresh" }),
             ],
-          },
+            [this.inlineBtn("Ro‘yxatga qaytish", { callback_data: "cms_back", emojiKey: "home" })],
+          ],
         }
       );
       return;
@@ -2148,6 +2965,40 @@ export class BotHandlers {
       await this.sendMessage(chatId, `✅ <b>${escHtml(key)}</b> yangilandi.`, {
         reply_markup: this.adminMenuKeyboard(),
       });
+      return;
+    }
+    if (session.state === "admin:prod_edit_price") {
+      let price: number;
+      try {
+        price = parsePositiveInt(text, "Narx", 100, MAX_ORDER_UZS);
+      } catch (err) {
+        await this.sendMessage(chatId, `⚠️ ${(err as Error).message}`);
+        return;
+      }
+      const pid = Number(session.data.product_id);
+      this.store.updateProductPrice(pid, price);
+      this.store.logAudit(userId, "update_product_price", `${pid}:${price}`);
+      this.clearSession(userId);
+      await this.sendMessage(chatId, `${ce("check")} Narx <b>${fmtNum(price)} so‘m</b> ga yangilandi!`, {
+        reply_markup: this.adminMenuKeyboard(),
+      });
+      return;
+    }
+    if (session.state === "admin:rent_edit_price") {
+      const nano = parseTonAmount(text);
+      if (nano === null || nano > MAX_NANO_TON) {
+        await this.sendMessage(chatId, "⚠️ Narxni TON’da to‘g‘ri kiriting (masalan: 0.5):");
+        return;
+      }
+      const nftId = Number(session.data.nft_id);
+      this.store.updateNftPrice(nftId, nano);
+      this.store.logAudit(userId, "update_rent_nft_price", `${nftId}:${nano}`);
+      this.clearSession(userId);
+      await this.sendMessage(
+        chatId,
+        `${ce("check")} Yangi kunlik narx <b>${formatTon(nano)} TON</b> qilib saqlandi!`,
+        { reply_markup: this.adminMenuKeyboard() }
+      );
       return;
     }
     if (session.state === "admin:cms_edit") {

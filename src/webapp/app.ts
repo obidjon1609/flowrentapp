@@ -3623,9 +3623,30 @@ function bindEvents(): void {
 
   $("#btn-top-balance")?.addEventListener("click", () => switchView("orders"));
   $("#btn-sheet-close")?.addEventListener("click", closeSheet);
-  $("#action-sheet")?.addEventListener("click", (e) => {
-    if (e.target === $("#action-sheet")) closeSheet();
-  });
+  const actionSheet = $<HTMLDialogElement>("#action-sheet");
+  if (actionSheet) {
+    actionSheet.addEventListener("close", () => {
+      if (state.tgPollTimer) window.clearInterval(state.tgPollTimer);
+    });
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      const outside = (e: PointerEvent, dialog: HTMLDialogElement) => {
+        const r = dialog.getBoundingClientRect();
+        return (
+          e.clientX < r.left ||
+          e.clientX > r.right ||
+          e.clientY < r.top ||
+          e.clientY > r.bottom
+        );
+      };
+      let pressedOutside = false;
+      actionSheet.addEventListener("pointerdown", (e) => {
+        pressedOutside = outside(e, actionSheet);
+      });
+      actionSheet.addEventListener("pointerup", (e) => {
+        if (pressedOutside && outside(e, actionSheet)) closeSheet();
+      });
+    }
+  }
 
   // Stars mode tabs (Account vs Post Stars)
   $$("#stars-mode-tabs [data-stars-mode]").forEach((btn) => {

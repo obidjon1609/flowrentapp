@@ -108,6 +108,7 @@ const telegramBot = new TelegramBotService(config, {
   gifterService,
   apilarim,
   fulfillment,
+  fragmentService,
 });
 
 const writeLimiter = new RateLimiter(45, 60);
@@ -2078,6 +2079,18 @@ async function startServer() {
     setInterval(() => {
       fulfillment.syncPostStarPrice().catch(() => {});
     }, 300_000).unref();
+
+    const scheduleDailyBackup = () => {
+      const now = new Date();
+      const nextMidnight = new Date(now);
+      nextMidnight.setHours(24, 0, 0, 0);
+      const delayMs = Math.max(60_000, nextMidnight.getTime() - now.getTime());
+      setTimeout(() => {
+        telegramBot.sendDailyBackup().catch(() => {});
+        scheduleDailyBackup();
+      }, delayMs).unref();
+    };
+    scheduleDailyBackup();
   });
 }
 

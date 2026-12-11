@@ -65,28 +65,27 @@
           <stop offset="100%" style="stop-color: var(--fg-obj-rim); stop-opacity: 0.85"/>
         </linearGradient>
       </defs>
-      <circle cx="160" cy="160" r="102" stroke="url(#fg-ring-fill)" stroke-width="58"/>
-      <circle cx="160" cy="160" r="130" stroke="url(#fg-ring-stroke)" stroke-width="2.5"/>
-      <circle cx="160" cy="160" r="74" stroke="url(#fg-ring-stroke)" stroke-width="1.5"/>
-      <path d="M84 94C112 66 154 58 192 68" stroke="var(--fg-obj-a)" stroke-opacity="0.72" stroke-width="10" stroke-linecap="round"/>
+      <circle cx="160" cy="160" r="108" stroke="url(#fg-ring-fill)" stroke-width="52"/>
+      <circle cx="160" cy="160" r="134" stroke="url(#fg-ring-stroke)" stroke-width="2"/>
+      <circle cx="160" cy="160" r="82" stroke="url(#fg-ring-stroke)" stroke-width="1.5"/>
     </svg>
 
-    <svg class="figma-glass-obj glass-obj-prism" viewBox="0 0 300 300" fill="none">
+    <svg class="figma-glass-obj glass-obj-sphere" viewBox="0 0 260 260" fill="none">
       <defs>
-        <linearGradient id="fg-prism-grad" x1="28" y1="30" x2="268" y2="270" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" style="stop-color: var(--fg-obj-a); stop-opacity: 0.86"/>
-          <stop offset="48%" style="stop-color: var(--fg-obj-c); stop-opacity: 0.54"/>
-          <stop offset="100%" style="stop-color: var(--fg-obj-b); stop-opacity: 0.64"/>
-        </linearGradient>
-        <linearGradient id="fg-prism-rim" x1="24" y1="24" x2="276" y2="276" gradientUnits="userSpaceOnUse">
+        <radialGradient id="fg-sphere-grad" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(88 76) rotate(48) scale(165)">
+          <stop offset="0%" style="stop-color: var(--fg-obj-a); stop-opacity: 0.92"/>
+          <stop offset="38%" style="stop-color: var(--fg-obj-b); stop-opacity: 0.52"/>
+          <stop offset="78%" style="stop-color: var(--fg-obj-c); stop-opacity: 0.28"/>
+          <stop offset="100%" style="stop-color: var(--fg-obj-a); stop-opacity: 0.62"/>
+        </radialGradient>
+        <linearGradient id="fg-sphere-rim" x1="24" y1="24" x2="236" y2="236" gradientUnits="userSpaceOnUse">
           <stop offset="0%" style="stop-color: var(--fg-obj-a); stop-opacity: 0.96"/>
-          <stop offset="50%" style="stop-color: var(--fg-obj-a); stop-opacity: 0.14"/>
-          <stop offset="100%" style="stop-color: var(--fg-obj-rim); stop-opacity: 0.85"/>
+          <stop offset="55%" style="stop-color: var(--fg-obj-a); stop-opacity: 0.14"/>
+          <stop offset="100%" style="stop-color: var(--fg-obj-rim); stop-opacity: 0.72"/>
         </linearGradient>
       </defs>
-      <rect x="44" y="44" width="212" height="212" rx="64" fill="url(#fg-prism-grad)" stroke="url(#fg-prism-rim)" stroke-width="2"/>
-      <rect x="64" y="64" width="172" height="172" rx="48" stroke="var(--fg-obj-a)" stroke-opacity="0.34" stroke-width="1.5"/>
-      <path d="M78 88C118 68 176 68 214 86" stroke="var(--fg-obj-a)" stroke-opacity="0.65" stroke-width="7" stroke-linecap="round"/>
+      <circle cx="130" cy="130" r="106" fill="url(#fg-sphere-grad)" stroke="url(#fg-sphere-rim)" stroke-width="2"/>
+      <ellipse cx="96" cy="76" rx="44" ry="22" transform="rotate(-28 96 76)" style="fill: var(--fg-obj-a); fill-opacity: 0.45"/>
     </svg>
 
     <svg class="figma-glass-obj glass-obj-pill" viewBox="0 0 360 200" fill="none">
@@ -1223,7 +1222,7 @@
   </div>
 
   <!-- Native Liquid Glass Sheet Dialog -->
-  <dialog class="glass-sheet" id="action-sheet" aria-modal="true">
+  <dialog class="glass-sheet" id="action-sheet" closedby="any" aria-labelledby="sheet-title">
     <div class="sheet-shell">
       <div class="sheet-handle" aria-hidden="true"></div>
       <div class="sheet-header">

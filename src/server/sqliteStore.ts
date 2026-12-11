@@ -655,6 +655,23 @@ export class SqliteStore {
     return Number(res.changes) > 0;
   }
 
+  deleteProduct(productId: number): boolean {
+    const res = this.db
+      .prepare("DELETE FROM products WHERE id = ?")
+      .run(productId);
+    return Number(res.changes) > 0;
+  }
+
+  getProductsByCategory(
+    category: ProductCategory,
+    activeOnly = false
+  ): ProductRecord[] {
+    const sql = activeOnly
+      ? "SELECT * FROM products WHERE category = ? AND is_active = 1 ORDER BY price_uzs ASC, id ASC"
+      : "SELECT * FROM products WHERE category = ? ORDER BY price_uzs ASC, id ASC";
+    return this.db.prepare(sql).all(category) as unknown as ProductRecord[];
+  }
+
   // ----- Orders -----
   static generateOrderUid(): string {
     const now = new Date();
@@ -840,6 +857,15 @@ export class SqliteStore {
     return this.db
       .prepare("SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT ?")
       .all(userId, limit) as unknown as OrderRecord[];
+  }
+
+  getLatestPendingOrder(userId: number): OrderRecord | null {
+    const row = this.db
+      .prepare(
+        "SELECT * FROM orders WHERE user_id = ? AND status = 'pending' AND receipt_file_id IS NULL ORDER BY id DESC LIMIT 1"
+      )
+      .get(userId) as unknown as OrderRecord | undefined;
+    return row || null;
   }
 
   getAdminOrders(
